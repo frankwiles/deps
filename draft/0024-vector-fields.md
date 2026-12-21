@@ -122,6 +122,13 @@ string or vector value. It lets a column store vectors with different dimensions
 `vector(3)`. `VectorField(dimensions=VectorDimension.ANY)` maps to
 Oracle's `VECTOR(*, FLOAT32, DENSE)` or pgvector's `vector` without a dimension
 modifier, as described in the [pgvector documentation][pgvector-variable].
+
+On [MySQL][mysql-vector], `VectorField(dimensions=3)` maps to `VECTOR(3)`,
+which sets a maximum of three entries rather than requiring exactly three.
+Django enforces the exact length when preparing values for the database.
+`VectorField(dimensions=VectorDimension.ANY)` uses `VECTOR(N)` with `N` set to
+MySQL's supported maximum, allowing different lengths up to that limit.
+
 These mappings use the default dense `FLOAT32` storage; other formats require
 separate backend capability checks.
 
