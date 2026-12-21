@@ -220,16 +220,21 @@ from django.db.models import SparseVector
 query = SparseVector(dimensions=30, indices=[3, 10, 12], values=[2.5, 2.5, 1.0])
 ```
 
-`SparseVector(dimensions, indices, values)` follows these validation rules and exposes
-these three attributes. The constructor accepts a list or correctly typed array
-for `values`. The field, not the constructor, validates and converts the storage
-format. Both `to_python()` and database reads return a common `SparseVector`,
-not a driver class. Its `indices` is a tuple of integers; its `values` is an
-`array.array` with the field's type code. Backends perform driver conversion
-and keep zero-based indices in Python.
+`SparseVector(dimensions, indices, values)` follows these validation rules and
+exposes these three attributes. The constructor accepts any iterable of indices,
+including a generator, and consumes it once to store a tuple of zero-based
+integers. It accepts a list or correctly typed array for `values`. The field,
+not the constructor, validates and converts the storage format.
 
-Sparse values cannot use tuples because they could be confused with dense
-sequences. NumPy users must convert data to lists or supported arrays.
+Both `to_python()` and database reads return Django's `SparseVector`, not a
+driver class. Its `indices` is always a tuple, regardless of the backend's
+native representation, and its `values` is an `array.array` with the field's
+type code. Backends perform any required conversion, including converting
+native index numbering to zero-based indices.
+
+A bare tuple is not accepted as a sparse field value; pass a `SparseVector`
+instead. A tuple is accepted as the `indices` argument to `SparseVector`.
+NumPy users must convert component values to lists or supported arrays.
 
 ### Distance expressions
 
@@ -591,7 +596,9 @@ The implementation must include tests for:
   Non-vector parameter handling must not regress on any backend.
 - Shared field and expression examples across backends. Python return types must
   be equivalent, and metric results must meet documented precision tolerances.
-  Sparse adapters must preserve zero-based indices and enum meanings.
+  Sparse indices must accept a one-shot iterable at construction and round-trip
+  as a tuple of zero-based integers across backends. Sparse adapters must also
+  preserve enum meanings.
 
 Documentation must cover:
 
