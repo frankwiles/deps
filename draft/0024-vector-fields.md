@@ -167,6 +167,17 @@ They must not produce a different schema.
 Vector shape and format checks also run during database preparation, including
 bulk writes.
 
+Query results mapped to a `VectorField` preserve its declared scalar format
+and storage type. `VectorDimension.ANY` permits different lengths, not different
+scalar formats: a dense `FLOAT32` field still returns `array.array('f')` values
+regardless of their length. If Django detects that a result does not match the
+declared format or storage type, it raises an error rather than silently
+converting the value or inferring the format per row.
+
+Mapping an Oracle column with a flexible scalar format directly to `VectorField`
+is not supported. Use a database cursor to fetch the driver's native values, or
+explicitly convert the result in SQL to the format declared by the field.
+
 #### Dense values
 
 For dense storage, assignments and query literals accept a Python list or an
@@ -562,8 +573,10 @@ Use a state-only migration only if no physical schema change is needed.
 
 The implementation must include tests for:
 
-- Supported scalar formats, fixed and `VectorDimension.ANY` dimensions, mixed-length
-  dense rows, sparse indices and values, all-zero sparse values, nulls, and rounding.
+- Supported scalar formats, fixed and `VectorDimension.ANY` dimensions, preservation
+  of the declared scalar format across mixed-length dense rows, rejection of
+  detectable result format or storage type mismatches, sparse indices and values,
+  all-zero sparse values, nulls, and rounding.
 - Rejection of omitted `dimensions`, `None` and string dimensions, invalid enums,
   booleans, range errors, NaN, and infinity.
 - Assignment, `full_clean()`, save/read round trips, bulk operations, updates,
