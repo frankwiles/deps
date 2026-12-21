@@ -1,5 +1,5 @@
 ---
-DEP: 0021
+DEP: 0024
 Author: Frank Wiles
 Implementation Team: TBD
 Shepherd: Frank Wiles
@@ -7,39 +7,34 @@ Status: Draft
 Type: Feature
 Created: 2026-09-27
 ---
-# DEP 0021: Vector fields and similarity search
+# DEP 0024: Vector fields and similarity search
 
 ## Abstract
 
-This DEP proposes a shared Django ORM API to store vectors and calculate
-distances on supported database backends:
+`VectorField` stores numeric vectors so applications can find similar documents,
+images, or products using ordinary Django queries. This DEP proposes a shared
+ORM API for vector storage and distance calculations on databases that support
+these operations. It also proposes `VectorIndex` for declaring vector indexes
+in migrations.
 
-- `VectorField` stores dense or sparse vectors.
-- `VectorDistance` calculates numeric distances.
-- `VectorIndex` declares vector indexes.
-
-Applications use shared Python values, including `SparseVector`, and enums.
-Backends control database-specific storage, queries, and indexes.
-Supported operations have the same meaning, but backend capabilities can differ.
-The API uses Django's validation, migrations, and serialization.
-
-Ordinary distance queries remain exact. Applications must explicitly request
-approximate search; its query API is not yet defined. This proposal excludes
-embedding generation and model-provider integrations.
+Ordinary distance queries remain exact; approximate search requires an explicit
+opt-in, whose query API is not yet defined. Generating embeddings is out of scope.
 
 ## Motivation
 
-Applications store numeric embeddings to find documents with related meanings,
-similar images, or related products. A native vector column lets queries combine
-ordinary filters with distance calculations on records in a relational database.
-Applications need not copy candidate vectors into Python or synchronize a
-separate vector service.
+Applications can use embeddings (numeric representations of content) to find
+similar items. For example, a shop can filter to in-stock products and rank
+them by similarity to a query vector in the same database query. The database
+can do the ranking without sending all candidate vectors to Python or requiring
+applications to synchronize their product data with a separate search service.
 
-The missing feature is ORM support for an existing database type, not an
-embedding model or an AI workflow. JSON or binary fields can store vectors.
-They do not provide declared dimensions, native binding, distance expressions,
-or vector index management. Raw SQL supports these operations, but applications
-must manage conversion and migrations.
+JSON and binary fields can store vector values, but they don't declare vector
+dimensions or expose native vector operations through the ORM. Applications can
+use backend-specific SQL to calculate distances or create vector indexes, but
+then they must handle value conversion and schema changes themselves.
+`VectorField` and `VectorDistance` give applications a common way to declare a
+model field and write distance queries wherever the database supports the
+requested storage format and metric.
 
 ## Specification
 
@@ -152,17 +147,16 @@ Field declarations have these restrictions:
 - Sparse fields require a positive integer `dimensions`; `VectorDimension.ANY` is not supported.
 - Sparse `BINARY` storage is not supported.
 - Binary dimensions count bits and, when specified, must be a multiple of eight.
-
-Empty vectors are not treated as `NULL` or zero vectors.
-`empty_strings_allowed` is false.
-
-The initial implementation rejects `primary_key=True`, `unique=True`, and
-`db_index=True`. Declare vector indexes in `Meta.indexes`, not as B-tree indexes.
-Vector columns cannot be foreign-key targets. Unsupported vector constraints
-and ordinary indexes on vector columns must produce system check errors.
-They must not produce a different schema.
+- `primary_key=True`, `unique=True`, and `db_index=True` are not supported.
+- Vector columns cannot be foreign-key targets.
+- Unsupported vector constraints and ordinary indexes on vector columns produce
+  system check errors rather than creating a different schema.
 
 ### Python values and validation
+
+A zero-dimensional vector is invalid. It is not treated as `NULL` or as a
+zero vector. A sparse vector with positive dimensions and no nonzero entries
+is an all-zero vector, not an empty vector. `empty_strings_allowed` is false.
 
 Vector shape and format checks also run during database preparation, including
 bulk writes.
@@ -305,8 +299,10 @@ nearest = Product.objects.annotate(distance=distance).order_by("distance", "pk")
 nearby = Product.objects.alias(distance=distance).filter(distance__lt=0.2)
 ```
 
-These queries are exact. The primary key gives a fixed order for equal
-distances. Floating-point results can differ across database versions.
+These queries use [exact search](#exact-and-approximate-search): the first
+returns the three nearest products when at least three qualify, and the second
+returns every product whose distance is below the threshold. Ordering by
+primary key breaks ties between equal distances in the first query.
 
 On backends supporting sparse `FLOAT32` storage and the requested metric,
 sparse values use the same expression API:
@@ -406,6 +402,13 @@ configuration. The example requires HNSW cosine indexing support. Not every
 backend target supports this combination.
 
 ### Exact and approximate search
+
+An exact query returns the results implied by its filters, distance metric,
+and ordering, without using an approximation that can discard eligible rows.
+For an ordered query limited to the nearest `k` rows, this means returning the
+nearest eligible rows in the requested order, up to the limit. Exactness does
+not require a full scan or guarantee identical floating-point distances across
+backends or versions.
 
 HNSW and IVF vector indexes support approximate nearest-neighbor (ANN) search.
 Unlike ordinary indexes, they can change exact nearest-neighbor results.
